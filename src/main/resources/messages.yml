@@ -37,6 +37,10 @@ player:
   # %time%   = time until their next drop frees up
   limit-reached: "&cYou have already collected %max% sources in %window%. Try again in %time%."
 
+  # Shown when a player picks up a detector while they still cannot open a
+  # cache, at most once every 5 minutes. Same placeholders as limit-reached.
+  limit-on-equip: "&cYou can't open another Arcane Cache for %time%. The detector will still lead you to it."
+
 
 # ====================================
 # ADMIN - only ever seen by whoever runs /geiger

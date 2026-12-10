@@ -367,6 +367,7 @@ class GeigerManagerTest {
     set(manager, "signalBar", null);
     set(manager, "sourceHandler", null);
     set(manager, "buriedChest", null);
+    set(manager, "dropLimitManager", null);
     manager.shutdown();
     DropLimitManager limits = mock(DropLimitManager.class);
     CacheMenu menu = mock(CacheMenu.class);

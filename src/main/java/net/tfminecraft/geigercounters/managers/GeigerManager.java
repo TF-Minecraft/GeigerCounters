@@ -19,11 +19,15 @@ import net.tfminecraft.geigercounters.handlers.SourceHandler;
 import net.tfminecraft.geigercounters.validators.GeigerValidator;
 import net.tfminecraft.geigercounters.utils.Hunters;
 import net.tfminecraft.geigercounters.validators.SpawnLocationFilter;
+import net.tfminecraft.geigercounters.utils.Utils;
 
+import java.util.HashMap;
 import java.util.HashSet;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.LongSupplier;
 
 // ====================================
 // Main manager for the Geiger Counter system
@@ -32,6 +36,9 @@ import java.util.UUID;
 public class GeigerManager implements BuriedChest.Actions {
     
     private static final long CHECK_INTERVAL_TICKS = 5L;
+
+    // A detector picked up again within this long gives no second cooldown notice
+    private static final long EQUIP_NOTICE_COOLDOWN_MILLIS = 5L * 60L * 1000L;
     
     private static GeigerManager instance;
     private final JavaPlugin plugin;
@@ -48,6 +55,13 @@ public class GeigerManager implements BuriedChest.Actions {
     private CacheMenu cacheMenu;
     private DropLimitManager dropLimitManager;
     private ItemAPI api;
+
+    // ===== EQUIP NOTICES =====
+    // Hunters who held a detector at the previous check, so a new hold is seen
+    private final Set<UUID> holdingDetector = new HashSet<>();
+    // Player -> when they were last told their cooldown on picking one up
+    private final Map<UUID, Long> lastEquipNotice = new HashMap<>();
+    private LongSupplier clock = System::currentTimeMillis;
     
     // ===== INITIALIZATION =====
     
@@ -176,6 +190,7 @@ public class GeigerManager implements BuriedChest.Actions {
         World world = configuration.getWorld();
         Set<UUID> hunting = new HashSet<>();
         Set<UUID> revealed = new HashSet<>();
+        Set<UUID> holding = new HashSet<>();
 
         for (Player player : Bukkit.getOnlinePlayers()) {
             if (world == null || !world.equals(player.getWorld())) {
@@ -186,13 +201,48 @@ public class GeigerManager implements BuriedChest.Actions {
                 continue;
             }
             Optional<UUID> hunter = huntOf(player);
-            if (hunter.isPresent() && handlePlayerWithGeiger(player, hunter.get(), revealed)) {
+            if (hunter.isEmpty()) {
+                continue;
+            }
+            holding.add(player.getUniqueId());
+            if (!holdingDetector.contains(player.getUniqueId())) {
+                notifyIfOnCooldown(player);
+            }
+            if (handlePlayerWithGeiger(player, hunter.get(), revealed)) {
                 hunting.add(player.getUniqueId());
             }
         }
 
+        holdingDetector.clear();
+        holdingDetector.addAll(holding);
+        long now = clock.getAsLong();
+        lastEquipNotice.values().removeIf(sent -> now - sent >= EQUIP_NOTICE_COOLDOWN_MILLIS);
+
         signalBar.retain(hunting);
         buriedChest.retain(revealed);
+    }
+
+    // ====================================
+    // A hunter just picked up a detector. If they cannot open a cache yet,
+    // say so now rather than at the end of the hunt. The hunt still runs;
+    // the cache waits for them.
+    // ====================================
+    private void notifyIfOnCooldown(Player player) {
+        if (dropLimitManager.canCollect(player)) {
+            return;
+        }
+        long now = clock.getAsLong();
+        Long lastSent = lastEquipNotice.get(player.getUniqueId());
+        if (lastSent != null && now - lastSent < EQUIP_NOTICE_COOLDOWN_MILLIS) {
+            return;
+        }
+        lastEquipNotice.put(player.getUniqueId(), now);
+
+        long waitMillis = dropLimitManager.getMillisUntilNextDrop(player.getUniqueId());
+        player.sendMessage(configuration.getMessages().get("player.limit-on-equip",
+            "%max%", configuration.getLimitDrops(),
+            "%window%", Utils.formatDuration(configuration.getLimitWindowMillis()),
+            "%time%", Utils.formatDuration(waitMillis)));
     }
 
     // Returns the hand holding a Geiger Counter, or null if neither

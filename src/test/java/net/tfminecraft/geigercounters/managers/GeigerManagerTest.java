@@ -33,6 +33,9 @@ class GeigerManagerTest {
   BuriedChest chest;
   GeigerConfiguration config;
   World world;
+  DropLimitManager drops;
+  Messages messages;
+  long now = 1_000_000L;
   UUID hunter = UUID.randomUUID();
 
   @BeforeEach
@@ -59,6 +62,15 @@ class GeigerManagerTest {
     set(manager, "validator", validator);
     set(manager, "particleRenderer", particles);
     set(manager, "clickPlayer", clicks);
+    drops = mock(DropLimitManager.class);
+    when(drops.canCollect(any())).thenReturn(true);
+    set(manager, "dropLimitManager", drops);
+    messages = mock(Messages.class);
+    when(config.getMessages()).thenReturn(messages);
+    when(config.getLimitDrops()).thenReturn(1);
+    when(config.getLimitWindowMillis()).thenReturn(84_600_000L);
+    when(messages.get(eq("player.limit-on-equip"), any(Object[].class))).thenReturn("wait");
+    set(manager, "clock", (java.util.function.LongSupplier) () -> now);
   }
 
   @AfterEach
@@ -121,6 +133,71 @@ class GeigerManagerTest {
     when(config.getWorld()).thenReturn(null);
     check(player(world, true, false));
     verifyNoInteractions(source);
+  }
+
+  // Players on cooldown are told once when a detector comes into hand
+  @Test
+  void pickingUpADetectorOnCooldownShowsTheWaitOnce() throws Exception {
+    Player p = player(world, true, false);
+    when(drops.canCollect(p)).thenReturn(false);
+    when(drops.getMillisUntilNextDrop(p.getUniqueId())).thenReturn(3_600_000L);
+    check(p);
+    verify(messages).get("player.limit-on-equip", "%max%", 1, "%window%", "23h 30m", "%time%", "1h");
+    verify(p).sendMessage("wait");
+    // Still holding it: no repeat, and the hunt keeps running
+    now += 600_000L;
+    check(p);
+    verify(p, times(1)).sendMessage(anyString());
+    verify(source, times(2)).placeNear(hunter, p.getLocation());
+  }
+
+  @Test
+  void pickingItUpAgainWithinFiveMinutesStaysQuiet() throws Exception {
+    Player p = player(world, true, false);
+    when(drops.canCollect(p)).thenReturn(false);
+    check(p);
+    ItemStack held = p.getInventory().getItemInMainHand();
+    when(validator.isGeigerCounter(held)).thenReturn(false);
+    check(p);
+    when(validator.isGeigerCounter(held)).thenReturn(true);
+    now += 299_999L;
+    check(p);
+    verify(p, times(1)).sendMessage(anyString());
+    // Put away and picked up again once five minutes have passed
+    when(validator.isGeigerCounter(held)).thenReturn(false);
+    check(p);
+    when(validator.isGeigerCounter(held)).thenReturn(true);
+    now += 1L;
+    check(p);
+    verify(p, times(2)).sendMessage(anyString());
+  }
+
+  @Test
+  void leavingTheWorldOrHavingNoCharacterCountsAsPuttingItAway() throws Exception {
+    Player p = player(world, false, true);
+    when(drops.canCollect(p)).thenReturn(false);
+    check(p);
+    now += 300_000L;
+    when(p.getWorld()).thenReturn(mock(World.class));
+    check(p);
+    when(p.getWorld()).thenReturn(world);
+    check(p);
+    verify(p, times(2)).sendMessage(anyString());
+    now += 300_000L;
+    check(Optional.empty(), p);
+    check(p);
+    verify(p, times(3)).sendMessage(anyString());
+  }
+
+  @Test
+  void aPlayerWhoCanOpenACacheOrHasNoCharacterIsNotTold() throws Exception {
+    Player free = player(world, true, false), noCharacter = player(world, true, false);
+    when(drops.canCollect(noCharacter)).thenReturn(false);
+    check(free);
+    check(Optional.empty(), noCharacter);
+    verify(free, never()).sendMessage(anyString());
+    verify(noCharacter, never()).sendMessage(anyString());
+    verify(drops, never()).canCollect(noCharacter);
   }
 
   @Test
@@ -290,6 +367,7 @@ class GeigerManagerTest {
     set(manager, "signalBar", null);
     set(manager, "sourceHandler", null);
     set(manager, "buriedChest", null);
+    set(manager, "dropLimitManager", null);
     manager.shutdown();
     DropLimitManager limits = mock(DropLimitManager.class);
     CacheMenu menu = mock(CacheMenu.class);

@@ -13,6 +13,7 @@ import java.io.InputStreamReader;
 import java.io.Reader;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
@@ -162,7 +163,10 @@ public class ConfigMigrator {
             if (moved.isEmpty()) {
                 return;
             }
-            messages.save(messagesFile);
+            // Written beside it first, so a full disk or a crash cannot cut the file short
+            Path written = messagesFile.toPath().resolveSibling(MESSAGES_FILE + ".tmp");
+            Files.writeString(written, messages.saveToString());
+            Files.move(written, messagesFile.toPath(), StandardCopyOption.REPLACE_EXISTING);
         } catch (IOException | InvalidConfigurationException e) {
             plugin.getLogger().warning("Left " + MESSAGES_FILE + " as it is: " + e.getMessage());
             return;

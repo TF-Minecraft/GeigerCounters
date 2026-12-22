@@ -248,6 +248,7 @@ class ConfigMigratorTest {
     migrator.migrate();
     assertEquals("custom", messages().getString("player.found-source"));
     assertEquals("extra", messages().getString("extra.notice"));
+    assertFalse(Files.exists(directory.resolve("messages.yml.tmp")));
     assertFalse(live.contains("messages"));
   }
 
@@ -289,6 +290,18 @@ class ConfigMigratorTest {
     assertDoesNotThrow(migrator::migrate);
     assertEquals(8, live.getInt("config-version"));
     verify(plugin).saveConfig();
+  }
+
+  @Test
+  void failedWriteKeepsTheOldWordingInBothFiles() throws Exception {
+    String before = "found-source: ours\n";
+    Files.writeString(directory.resolve("messages.yml"), before);
+    Files.createDirectory(directory.resolve("messages.yml.tmp"));
+    live.set("messages.dead-geiger", "custom");
+    saveLive();
+    migrator.migrate();
+    assertEquals(before, Files.readString(directory.resolve("messages.yml")));
+    assertEquals("custom", live.getString("messages.dead-geiger"));
   }
 
   @Test

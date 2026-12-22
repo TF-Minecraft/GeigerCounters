@@ -1,6 +1,5 @@
 package net.tfminecraft.geigercounters.handlers;
 
-import net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer;
 import org.bukkit.Bukkit;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
@@ -13,6 +12,7 @@ import org.bukkit.inventory.InventoryHolder;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.PlayerInventory;
 import net.tfminecraft.geigercounters.config.GeigerConfiguration;
+import net.tfminecraft.tlibs.feedback.MessageType;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -31,12 +31,6 @@ public class CacheMenu implements Listener {
     // Middle slot of the middle row
     private static final int REWARD_SLOT = 13;
 
-    private static final LegacyComponentSerializer LEGACY = LegacyComponentSerializer.builder()
-        .character(LegacyComponentSerializer.SECTION_CHAR)
-        .hexColors()
-        .useUnusualXRepeatedCharacterHexFormat()
-        .build();
-
     private final GeigerConfiguration config;
 
     public CacheMenu(GeigerConfiguration config) {
@@ -50,7 +44,7 @@ public class CacheMenu implements Listener {
     public void open(Player player, List<ItemStack> rewards) {
         Holder holder = new Holder();
         Inventory inventory = Bukkit.createInventory(holder, SIZE,
-            LEGACY.deserialize(config.getMessages().get("player.cache-title")));
+            config.getMessages().get("player.cache-title", MessageType.INFO).component());
         holder.inventory = inventory;
         int first = REWARD_SLOT - rewards.size() / 2;
         for (int index = 0; index < rewards.size(); index++) {

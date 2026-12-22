@@ -1,0 +1,4 @@
+# The detector's own look, used by the texts in messages.yml that say theme: geiger.
+themes:
+  geiger:
+    colour: "#AA00FF"

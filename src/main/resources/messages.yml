@@ -1,118 +1,78 @@
-# ====================================
-# All text the plugin sends to someone in chat.
-# Supports & color codes and hex colors (&#RRGGBB).
-# Placeholders are written %like-this% - each message lists its own below.
-#
-# Console log lines are NOT here: they stay in English so server logs and
-# bug reports remain readable no matter how this file is translated.
-# ====================================
+# Every text Geiger Counters shows. plugins/geiger_counter/messages.yml only holds what a server changes.
+# A text can also be a section with type, theme, text, channel, sound and prefix. Set a text to "" to stop sending it.
+# Colours, types and the tags below come from plugins/TLibs/message-style.yml, the geiger theme from message-themes.yml.
+# Console log lines are not here: they stay in English.
 
-
-# ====================================
-# PLAYER - seen by anyone hunting a source
-# ====================================
+# Seen by anyone hunting a source.
 player:
-  # Shown when a player opens their buried cache, followed on the same
-  # line by dead-geiger. Leave either blank to drop that half.
-  found-source: "&#AA00FFYou found the arcane source!"
-
-  # Title of the signal bar shown while holding a detector
-  signal-bar: "&#AA00FFArcane Signal"
-
-  # Title of the signal bar within pinpoint range of the cache
-  signal-bar-close: "&#AA00FFArcane Signal &7- dig close by"
-
+  # Shown when a player opens their cache, both on one line. Leave either blank to drop that half.
+  found-source: { theme: geiger, text: "You found the arcane source!" }
+  dead-geiger: { theme: geiger, text: "<gray><italic>Your detector is spent." }
+  # Title of the signal bar while holding a detector, and within pinpoint range of the cache
+  signal-bar: { theme: geiger, text: "Arcane Signal" }
+  signal-bar-close: { theme: geiger, text: "Arcane Signal <gray>- dig close by" }
   # Title of the chest window that opens on the cache
-  cache-title: "&#AA00FFArcane Cache"
+  cache-title: { theme: geiger, text: "Arcane Cache" }
+  # The ground over the cache cannot be dug, so it moves elsewhere
+  cache-protected: "This ground is warded. The signal fades and settles somewhere else."
+  # Opening a cache with no finds left. {max} finds per {window}; {time} until the next one.
+  limit-reached:
+    sound: none
+    text: "You have reached the Arcane Cache limit of <val>{max}</val> per <val>{window}</val>. Try again in <val>{time}</val>."
+  # Picking up a detector with no finds left, at most once every 5 minutes. {max} and {window} work here too.
+  limit-on-equip: "You can't open another Arcane Cache for <val>{time}</val>. The detector will still lead you to it."
 
-  # Shown when the ground beside the cache cannot be dug, and it moves elsewhere
-  cache-protected: "&7This ground is warded. The signal fades and settles somewhere else."
-
-  # Second half of the found-source line: the counter burns out
-  dead-geiger: "&7Your detector is spent."
-
-  # Shown when a player has used up their drops for the current window
-  # %max%    = drops allowed per window
-  # %window% = window length (e.g. 12h)
-  # %time%   = time until their next drop frees up
-  limit-reached: "&cYou have already collected %max% sources in %window%. Try again in %time%."
-
-  # Shown when a player picks up a detector while they still cannot open a
-  # cache, at most once every 5 minutes. Same placeholders as limit-reached.
-  limit-on-equip: "&cYou can't open another Arcane Cache for %time%. The detector will still lead you to it."
-
-
-# ====================================
-# ADMIN - only ever seen by whoever runs /geiger
-# ====================================
+# Only seen by whoever runs /geiger (geiger.admin).
 admin:
-  # /geiger with no arguments, or an unknown subcommand
-  usage: "&eUsage: /geiger <locate [player]|move <player> [x z]|mode [player|global]|limits <player>|resetlimits <player>|droplist [name]|reload>"
-
-  # /geiger locate from the console without a player
-  locate-usage: "&cUsage: /geiger locate <player>"
+  usage: "Usage: <accent>/geiger <locate [player]|move <player> [x z]|mode [player|global]|limits <player>|resetlimits <player>|droplist [name]|reload></accent>"
+  # The server has no such player online, or they play no character
+  player-offline: { sound: none, text: "<accent>{player}</accent> is not online." }
+  no-character: { sound: none, text: "<accent>{player}</accent> is not playing a character right now." }
+  # Nobody by that name has played here
+  unknown-player: { sound: none, text: "Unknown player: <accent>{player}</accent>" }
 
   # /geiger locate [player]
-  # %player% = whose source, %x% %y% %z% = cache block, %world% = world name
-  source-located: "&a%player%'s cache is buried at X = %x% Y = %y% Z = %z% (world: %world%)"
-
-  # /geiger locate while that source is still being placed
-  source-relocating: "&c%player%'s source is being placed right now."
-
-  # /geiger locate for someone with no source yet
-  no-source: "&7%player% has no source. One is placed near them when they hold a live detector."
-
-  # locate or move naming someone who is not online, or not playing a character
-  player-offline: "&c%player% is not online."
-  no-character: "&c%player% is not playing a character right now."
+  locate-usage: "Usage: <accent>/geiger locate <player></accent>"
+  source-located: "<accent>{player}</accent>'s cache is buried at X = <val>{x}</val> Y = <val>{y}</val> Z = <val>{z}</val> (world: <val>{world}</val>)"
+  source-relocating: "<accent>{player}</accent>'s source is being placed right now."
+  no-source: "<accent>{player}</accent> has no source. One is placed near them when they hold a live detector."
 
   # /geiger move <player> [x z]
-  move-usage: "&cUsage: /geiger move <player> [x z]"
-  move-invalid-coords: "&cCoordinates must be numbers. Usage: /geiger move <player> [x z]"
-  move-failed: "&cThe source could not be moved."
-  # %player% = whose source was cleared
-  move-cleared: "&a%player%'s source cleared. A new one is placed near them when they next hold a detector."
-  # %player% = whose source, %x% %y% %z% = the cache block it was buried at
-  move-success: "&a%player%'s cache buried at X = %x% Y = %y% Z = %z%"
+  move-usage: "Usage: <accent>/geiger move <player> [x z]</accent>"
+  move-invalid-coords: { sound: none, text: "Coordinates must be numbers. Usage: <accent>/geiger move <player> [x z]</accent>" }
+  move-failed: { sound: none, text: "The source could not be moved." }
+  move-cleared: "<accent>{player}</accent>'s source cleared. A new one is placed near them when they next hold a detector."
+  move-success: "<accent>{player}</accent>'s cache buried at X = <val>{x}</val> Y = <val>{y}</val> Z = <val>{z}</val>"
 
-  # /geiger locate and move in global mode, where everyone shares one source
-  # %x% %y% %z% = cache block, %world% = world name
-  shared-source-located: "&aThe shared cache is buried at X = %x% Y = %y% Z = %z% (world: %world%)"
-  shared-source-relocating: "&cThe shared source is being placed right now."
-  shared-no-source: "&7There is no shared source yet. One is buried when someone holds a live detector."
-  shared-move-usage: "&cUsage: /geiger move [x z] (global mode)"
-  shared-move-cleared: "&aShared source cleared. A new one is buried when someone next holds a detector."
-  shared-move-success: "&aShared cache buried at X = %x% Y = %y% Z = %z%"
+  # The same two commands in global mode, where everyone shares one source
+  shared-source-located: "The shared cache is buried at X = <val>{x}</val> Y = <val>{y}</val> Z = <val>{z}</val> (world: <val>{world}</val>)"
+  shared-source-relocating: "The shared source is being placed right now."
+  shared-no-source: "There is no shared source yet. One is buried when someone holds a live detector."
+  shared-move-usage: "Usage: <accent>/geiger move [x z]</accent> (global mode)"
+  shared-move-cleared: "Shared source cleared. A new one is buried when someone next holds a detector."
+  shared-move-success: "Shared cache buried at X = <val>{x}</val> Y = <val>{y}</val> Z = <val>{z}</val>"
 
   # /geiger mode [player|global]
-  mode-usage: "&cUsage: /geiger mode [player|global]"
-  # %mode% = player or global
-  mode-current: "&aHunt mode: &f%mode% &7(player = a source per character, global = one shared source)"
-  mode-changed: "&aHunt mode switched to &f%mode%&a."
+  mode-usage: "Usage: <accent>/geiger mode [player|global]</accent>"
+  mode-current: "Hunt mode: <val>{mode}</val> <muted>(player = a source per character, global = one shared source)</muted>"
+  mode-changed: "Hunt mode switched to <val>{mode}</val>."
 
   # /geiger limits <player>
-  limits-usage: "&cUsage: /geiger limits <player>"
-  limits-disabled: "&7Drop limits are disabled in the config."
-  # %player% = target, %remaining% / %max% = drops left, %window% = window length
-  limits-status: "&a%player% has %remaining%/%max% drops left per %window%."
-  # %time% = wait until the target's next drop frees up
-  limits-next-drop: "&7Next drop available in %time%."
+  limits-usage: "Usage: <accent>/geiger limits <player></accent>"
+  limits-disabled: "Drop limits are disabled in the config."
+  limits-status: "<accent>{player}</accent> has <val>{remaining}/{max}</val> drops left per <val>{window}</val>."
+  limits-next-drop: "Next drop available in <val>{time}</val>."
 
   # /geiger resetlimits <player>
-  resetlimits-usage: "&cUsage: /geiger resetlimits <player>"
-  # %player% = target
-  resetlimits-success: "&aDrop limit reset for %player%."
-
-  # Any subcommand given a name nobody on this server has used
-  # %player% = the name that was typed
-  unknown-player: "&cUnknown player: %player%"
+  resetlimits-usage: "Usage: <accent>/geiger resetlimits <player></accent>"
+  resetlimits-success: "Drop limit reset for <accent>{player}</accent>."
 
   # /geiger droplist [name]
-  droplist-usage: "&cUsage: /geiger droplist [name]"
-  # %list% = active list, %lists% = every list in config.yml
-  droplist-current: "&aActive drop list: &f%list% &7(available: %lists%)"
-  droplist-unknown: "&cNo drop list named '%list%'. Available: %lists%"
-  droplist-changed: "&aDrop list switched to &f%list%&a."
+  droplist-usage: "Usage: <accent>/geiger droplist [name]</accent>"
+  droplist-current: "Active drop list: <val>{list}</val> <muted>(available: {lists})</muted>"
+  droplist-unknown: { sound: none, text: "No drop list named '<val>{list}</val>'. Available: <val>{lists}</val>" }
+  droplist-changed: "Drop list switched to <val>{list}</val>."
 
-  # /geiger reload
-  reloaded: "&aGeiger Counter configuration reloaded."
+  # /geiger reload. The second line follows when a message file could not be read or used in full.
+  reloaded: "Configuration reloaded."
+  reload-problems: "<warning>The message files have <val>{count}</val> problem(s), so some texts may not show as written. See the console.</warning>"

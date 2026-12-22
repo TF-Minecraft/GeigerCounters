@@ -1,6 +1,7 @@
 package net.tfminecraft.geigercounters.config;
 
 import org.bukkit.configuration.ConfigurationSection;
+import org.bukkit.configuration.InvalidConfigurationException;
 import org.bukkit.configuration.file.FileConfiguration;
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.plugin.java.JavaPlugin;
@@ -12,8 +13,10 @@ import java.io.InputStreamReader;
 import java.io.Reader;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
 
 // ====================================
@@ -41,7 +44,7 @@ public class ConfigMigrator {
     // v8: source.mode (player or global), detection range back to 2500
     public static final int CURRENT_VERSION = 8;
 
-    public static final String MESSAGES_FILE = "messages.yml";
+    private static final String MESSAGES_FILE = "messages.yml";
 
     private static final String MESSAGES_SECTION = "messages";
 
@@ -69,7 +72,7 @@ public class ConfigMigrator {
             return;
         }
 
-        YamlConfiguration packaged = loadPackagedConfig();
+        YamlConfiguration packaged = loadPackagedYaml("config.yml");
         if (packaged == null) {
             return;
         }
@@ -115,92 +118,66 @@ public class ConfigMigrator {
     }
 
     // ====================================
-    // Give messages their own file.
+    // Bring wording from two older layouts into messages.yml, under the keys
+    // it has now: a messages section in config.yml (config v2) and keys at the
+    // root of messages.yml (v3).
     //
-    // messages.yml is created from the jar when absent, then any text the
-    // admin had customised in config.yml is lifted across and the old section
-    // is deleted, so there is exactly one place to edit text. Their wording
-    // wins over the packaged defaults - that is the whole point of migrating
-    // rather than just shipping a new file.
+    // messages.yml only holds the texts a server changed; the rest comes from
+    // the jar. So nothing is ever added to it here, and a file without old
+    // wording, or one that cannot be read, is not written at all.
     // ====================================
     private void migrateMessages() {
         File messagesFile = new File(plugin.getDataFolder(), MESSAGES_FILE);
-        boolean createdMessagesFile = !messagesFile.exists();
-        if (createdMessagesFile) {
-            plugin.saveResource(MESSAGES_FILE, false);
-        }
-
-        YamlConfiguration messages = YamlConfiguration.loadConfiguration(messagesFile);
-        YamlConfiguration packagedMessages = loadPackagedYaml(MESSAGES_FILE);
-
-        boolean changed = false;
-
-        // Lift anything the admin wrote in the old config.yml section.
-        // Those keys were flat, so they land at the root and get nested below.
         FileConfiguration live = plugin.getConfig();
         ConfigurationSection oldSection = live.getConfigurationSection(MESSAGES_SECTION);
-        if (oldSection != null) {
-            List<String> moved = new ArrayList<>();
-            for (String key : oldSection.getKeys(true)) {
-                if (oldSection.isConfigurationSection(key)) {
+
+        YamlConfiguration messages = new YamlConfiguration();
+        List<String> moved = new ArrayList<>();
+        try {
+            if (messagesFile.exists()) {
+                messages.load(messagesFile);
+            }
+
+            if (oldSection != null) {
+                for (String key : oldSection.getKeys(true)) {
+                    if (!oldSection.isConfigurationSection(key)) {
+                        messages.set(key, oldSection.get(key));
+                        moved.add(key);
+                    }
+                }
+            }
+
+            // These sat at the root in both layouts. A text already under
+            // player. was written later, so it wins.
+            for (String key : LEGACY_ROOT_MESSAGES) {
+                if (!messages.contains(key)) {
                     continue;
                 }
-                // A newly installed file already contains player.* defaults.
-                // Legacy custom wording must replace those shipped values.
-                String destination = createdMessagesFile && List.of(LEGACY_ROOT_MESSAGES).contains(key)
-                    ? "player." + key : key;
-                messages.set(destination, oldSection.get(key));
+                if (!messages.contains("player." + key)) {
+                    messages.set("player." + key, messages.get(key));
+                }
+                messages.set(key, null);
                 moved.add(key);
             }
 
-            live.set(MESSAGES_SECTION, null);
-            plugin.saveConfig();
-            changed = true;
-
-            plugin.getLogger().info("Moved " + moved.size() + " message(s) from config.yml to " + MESSAGES_FILE
-                + ": " + String.join(", ", moved));
-        }
-
-        // Old layout kept these three at the root; they now live under player.
-        // Done before the default merge, or the merge would write shipped text
-        // to player.* while the admin's wording sat orphaned at the root.
-        for (String key : LEGACY_ROOT_MESSAGES) {
-            if (!messages.contains(key, true)) {
-                continue;
+            if (moved.isEmpty()) {
+                return;
             }
-
-            String nested = "player." + key;
-            if (!messages.contains(nested, true)) {
-                messages.set(nested, messages.get(key));
-                plugin.getLogger().info("Moved message '" + key + "' under player. in " + MESSAGES_FILE + ".");
-            }
-
-            messages.set(key, null);
-            changed = true;
-        }
-
-        // Fill in messages added by later versions
-        if (packagedMessages != null) {
-            for (String key : packagedMessages.getKeys(true)) {
-                if (packagedMessages.isConfigurationSection(key) || messages.contains(key, true)) {
-                    continue;
-                }
-                messages.set(key, packagedMessages.get(key));
-                copyComments(packagedMessages, messages, key);
-                changed = true;
-                plugin.getLogger().info("Added new message '" + key + "' to " + MESSAGES_FILE + ".");
-            }
-        }
-
-        if (!changed) {
+            // Written beside it first, so a full disk or a crash cannot cut the file short
+            Path written = messagesFile.toPath().resolveSibling(MESSAGES_FILE + ".tmp");
+            Files.writeString(written, messages.saveToString());
+            Files.move(written, messagesFile.toPath(), StandardCopyOption.ATOMIC_MOVE);
+        } catch (IOException | InvalidConfigurationException e) {
+            plugin.getLogger().warning("Left " + MESSAGES_FILE + " as it is: " + e.getMessage());
             return;
         }
 
-        try {
-            messages.save(messagesFile);
-        } catch (IOException e) {
-            plugin.getLogger().warning("Failed to save " + MESSAGES_FILE + ": " + e.getMessage());
+        if (oldSection != null) {
+            live.set(MESSAGES_SECTION, null);
+            plugin.saveConfig();
         }
+        plugin.getLogger().info("Moved older texts within " + MESSAGES_FILE + " or out of config.yml: "
+            + String.join(", ", new LinkedHashSet<>(moved)));
     }
 
     // ====================================
@@ -291,10 +268,6 @@ public class ConfigMigrator {
         if (!inline.isEmpty() && live.getInlineComments(key).isEmpty()) {
             live.setInlineComments(key, inline);
         }
-    }
-
-    private YamlConfiguration loadPackagedConfig() {
-        return loadPackagedYaml("config.yml");
     }
 
     private YamlConfiguration loadPackagedYaml(String resource) {

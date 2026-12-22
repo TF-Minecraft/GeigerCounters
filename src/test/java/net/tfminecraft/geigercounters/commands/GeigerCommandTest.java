@@ -1,25 +1,35 @@
 package net.tfminecraft.geigercounters.commands;
 
+import static net.tfminecraft.tlibs.feedback.MessageType.*;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
+import java.util.logging.Logger;
 import net.tfminecraft.geigercounters.config.*;
+import net.tfminecraft.geigercounters.geiger_counter;
 import net.tfminecraft.geigercounters.handlers.SourceHandler;
 import net.tfminecraft.geigercounters.managers.*;
 import net.tfminecraft.geigercounters.utils.Hunters;
+import net.tfminecraft.tlibs.feedback.PluginMessages;
+import net.tfminecraft.tlibs.feedback.SentMessages;
 import org.bukkit.*;
 import org.bukkit.command.*;
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.entity.Player;
 import org.bukkit.plugin.java.JavaPlugin;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 class GeigerCommandTest {
   GeigerManager manager;
@@ -30,6 +40,8 @@ class GeigerCommandTest {
   CommandSender sender;
   GeigerCommand command;
   World world;
+  PluginMessages messages;
+  SentMessages sent;
 
   @BeforeEach
   void setUp() {
@@ -40,19 +52,36 @@ class GeigerCommandTest {
     plugin = mock(JavaPlugin.class);
     sender = mock(CommandSender.class);
     world = mock(World.class);
-    Messages messages = mock(Messages.class);
+    messages = PluginMessages.bundled(geiger_counter.class);
+    sent = SentMessages.record();
     when(manager.getConfiguration()).thenReturn(config);
     when(manager.getSourceHandler()).thenReturn(source);
     when(manager.getDropLimitManager()).thenReturn(limits);
     when(manager.getPlugin()).thenReturn(plugin);
     when(config.getMessages()).thenReturn(messages);
-    when(messages.get(anyString(), any(Object[].class)))
-        .thenAnswer(invocation -> invocation.getArgument(0));
     when(config.getDropListNames()).thenReturn(List.of("default", "Hunt"));
+    when(config.getActiveDropList()).thenReturn("default");
     when(config.isLimitEnabled()).thenReturn(true);
     when(plugin.getConfig()).thenReturn(new YamlConfiguration());
     when(world.getName()).thenReturn("world");
     command = new GeigerCommand(manager, new OfflinePlayer[0]);
+  }
+
+  @AfterEach
+  void stopRecording() {
+    sent.close();
+  }
+
+  // The texts <to> got since the last call, oldest first, and nothing else
+  void said(CommandSender to, Object... typesAndTexts) {
+    List<Object> all = new ArrayList<>();
+    for (SentMessages.Sent one : sent.all()) {
+      assertSame(to, one.to());
+      all.add(one.message().type());
+      all.add(one.message().plain());
+    }
+    assertEquals(List.of(typesAndTexts), all);
+    sent.clear();
   }
 
   void run(String... args) {
@@ -79,10 +108,33 @@ class GeigerCommandTest {
   void missingOrUnknownSubcommandShowsUsageAndReloadWorksCaseInsensitively() {
     run();
     run("unknown");
-    verify(sender, times(2)).sendMessage("admin.usage");
+    String usage =
+        "Usage: /geiger <locate [player]|move <player> [x z]|mode [player|global]|limits <player>"
+            + "|resetlimits <player>|droplist [name]|reload>";
+    said(sender, USAGE, usage, USAGE, usage);
     run("RELOAD");
     verify(manager).reload();
-    verify(sender).sendMessage("admin.reloaded");
+    said(sender, STAFF, "Configuration reloaded.");
+  }
+
+  @Test
+  void everyReloadTellsStaffAboutABrokenMessageFile(@TempDir Path folder) throws Exception {
+    Files.writeString(folder.resolve("messages.yml"), "admin: [\n");
+    when(plugin.getName()).thenReturn("geiger_counter");
+    when(plugin.getLogger()).thenReturn(Logger.getAnonymousLogger());
+    when(plugin.getDataFolder()).thenReturn(folder.toFile());
+    when(plugin.getResource(anyString()))
+        .thenAnswer(call -> getClass().getResourceAsStream("/" + call.getArgument(0)));
+    messages = PluginMessages.load(plugin);
+    when(config.getMessages()).thenReturn(messages);
+    String problem =
+        "The message files have 1 problem(s), so some texts may not show as written. See the console.";
+    run("reload");
+    said(sender, STAFF, "Configuration reloaded.", STAFF, problem);
+    run("mode", "global");
+    said(sender, STAFF, "Hunt mode switched to global.", STAFF, problem);
+    run("droplist", "Hunt");
+    said(sender, STAFF, "Drop list switched to Hunt.", STAFF, problem);
   }
 
   Player online(String name) {
@@ -106,11 +158,11 @@ class GeigerCommandTest {
   void locateValidatesUsageOnlineTargetAndCharacter() {
     run("locate");
     run("locate", "a", "b");
-    verify(sender, times(2)).sendMessage("admin.locate-usage");
+    said(sender, USAGE, "Usage: /geiger locate <player>", USAGE, "Usage: /geiger locate <player>");
     runAs(null, Optional.empty(), "locate", "Hunter");
-    verify(sender).sendMessage("admin.player-offline");
+    said(sender, ERROR, "Hunter is not online.");
     runAs(online("Hunter"), Optional.empty(), "locate", "Hunter");
-    verify(sender).sendMessage("admin.no-character");
+    said(sender, ERROR, "Hunter is not playing a character right now.");
     verifyNoInteractions(source);
   }
 
@@ -120,15 +172,18 @@ class GeigerCommandTest {
     Player target = online("Hunter");
     when(source.isPlacing(hunter)).thenReturn(true, false);
     runAs(target, Optional.of(hunter), "locate", "Hunter");
-    verify(sender).sendMessage("admin.source-relocating");
+    said(sender, STAFF, "Hunter's source is being placed right now.");
     runAs(target, Optional.of(hunter), "locate", "Hunter");
-    verify(sender).sendMessage("admin.no-source");
+    said(
+        sender,
+        STAFF,
+        "Hunter has no source. One is placed near them when they hold a live detector.");
     when(source.getSource(hunter)).thenReturn(new Location(world, -0.5, 72, 43.2));
     try (var hunters = mockStatic(Hunters.class)) {
       hunters.when(() -> Hunters.of(target)).thenReturn(Optional.of(hunter));
       assertTrue(command.onCommand(target, mock(Command.class), "geiger", new String[] {"locate"}));
     }
-    verify(target).sendMessage("admin.source-located");
+    said(target, STAFF, "Hunter's cache is buried at X = -1 Y = 72 Z = 43 (world: world)");
   }
 
   @Test
@@ -136,7 +191,10 @@ class GeigerCommandTest {
     UUID hunter = UUID.randomUUID();
     runAs(online("Hunter"), Optional.of(hunter), "move", "Hunter");
     verify(source).clear(hunter);
-    verify(sender).sendMessage("admin.move-cleared");
+    said(
+        sender,
+        STAFF,
+        "Hunter's source cleared. A new one is placed near them when they next hold a detector.");
   }
 
   @Test
@@ -145,12 +203,12 @@ class GeigerCommandTest {
     CompletableFuture<Location> pending = new CompletableFuture<>();
     when(source.placeAt(hunter, -0.5, 12.25)).thenReturn(pending);
     runAs(online("Hunter"), Optional.of(hunter), "move", "Hunter", "-0.5", "12.25");
-    verify(sender, never()).sendMessage("admin.move-success");
+    said(sender);
     pending.complete(new Location(world, -0.5, 70, 12.25));
-    verify(sender).sendMessage("admin.move-success");
+    said(sender, STAFF, "Hunter's cache buried at X = -1 Y = 70 Z = 12");
     when(source.placeAt(hunter, 1, 2)).thenReturn(CompletableFuture.completedFuture(null));
     runAs(online("Hunter"), Optional.of(hunter), "move", "Hunter", "1", "2");
-    verify(sender).sendMessage("admin.move-failed");
+    said(sender, ERROR, "The source could not be moved.");
   }
 
   @Test
@@ -159,12 +217,13 @@ class GeigerCommandTest {
     run("move", "Hunter", "1");
     run("move", "Hunter", "bad", "1");
     run("move", "Hunter", "1", "bad");
-    verify(sender, times(2)).sendMessage("admin.move-usage");
-    verify(sender, times(2)).sendMessage("admin.move-invalid-coords");
+    String usage = "Usage: /geiger move <player> [x z]";
+    String numbers = "Coordinates must be numbers. " + usage;
+    said(sender, USAGE, usage, USAGE, usage, ERROR, numbers, ERROR, numbers);
     runAs(null, Optional.empty(), "move", "Hunter");
-    verify(sender).sendMessage("admin.player-offline");
+    said(sender, ERROR, "Hunter is not online.");
     runAs(online("Hunter"), Optional.empty(), "move", "Hunter", "1", "2");
-    verify(sender).sendMessage("admin.no-character");
+    said(sender, ERROR, "Hunter is not playing a character right now.");
     verifyNoInteractions(source);
   }
 
@@ -175,16 +234,20 @@ class GeigerCommandTest {
       run("move", "Hunter", "1", invalid);
     }
     verifyNoInteractions(source);
-    verify(sender, times(8)).sendMessage("admin.move-invalid-coords");
+    assertEquals(8, sent.all().size());
+    sent.assertSent(
+        sender,
+        ERROR,
+        "Coordinates must be numbers. Usage: /geiger move <player> [x z]");
   }
 
   @Test
   void limitsHandleUsageDisabledAndUnknownPlayers() {
     run("limits");
-    verify(sender).sendMessage("admin.limits-usage");
+    said(sender, USAGE, "Usage: /geiger limits <player>");
     when(config.isLimitEnabled()).thenReturn(false);
     run("limits", "Hunter");
-    verify(sender).sendMessage("admin.limits-disabled");
+    said(sender, STAFF, "Drop limits are disabled in the config.");
     when(config.isLimitEnabled()).thenReturn(true);
     OfflinePlayer unknown = mock(OfflinePlayer.class);
     try (var bukkit = mockStatic(Bukkit.class)) {
@@ -192,7 +255,7 @@ class GeigerCommandTest {
       run("limits", "Unknown");
       run("resetlimits", "Unknown");
     }
-    verify(sender, times(2)).sendMessage("admin.unknown-player");
+    said(sender, ERROR, "Unknown player: Unknown", ERROR, "Unknown player: Unknown");
     verifyNoInteractions(limits);
   }
 
@@ -215,11 +278,16 @@ class GeigerCommandTest {
       run("resetlimit", "Hunter");
       run("resetlimits", "Hunter");
     }
-    verify(sender, times(2)).sendMessage("admin.limits-status");
-    verify(sender).sendMessage("admin.limits-next-drop");
+    said(
+        sender,
+        STAFF, "Hunter has 2/3 drops left per 1m.",
+        STAFF, "Hunter has 0/3 drops left per 1m.",
+        STAFF, "Next drop available in 30s.",
+        STAFF, "Drop limit reset for Hunter.",
+        STAFF, "Drop limit reset for Hunter.");
     verify(limits, times(2)).reset(id);
     run("resetlimits");
-    verify(sender).sendMessage("admin.resetlimits-usage");
+    said(sender, USAGE, "Usage: /geiger resetlimits <player>");
   }
 
   @Test
@@ -227,30 +295,36 @@ class GeigerCommandTest {
     run("droplist");
     run("droplist", "a", "b");
     run("droplist", "missing");
-    verify(sender).sendMessage("admin.droplist-current");
-    verify(sender).sendMessage("admin.droplist-usage");
-    verify(sender).sendMessage("admin.droplist-unknown");
+    said(
+        sender,
+        STAFF, "Active drop list: default (available: default, Hunt)",
+        USAGE, "Usage: /geiger droplist [name]",
+        ERROR, "No drop list named 'missing'. Available: default, Hunt");
     run("droplist", "Hunt");
     assertEquals("Hunt", plugin.getConfig().getString("drops.active-list"));
     verify(plugin).saveConfig();
     verify(manager).reload();
-    verify(sender).sendMessage("admin.droplist-changed");
+    said(sender, STAFF, "Drop list switched to Hunt.");
   }
 
   @Test
   void modeShowsTheCurrentModeValidatesInputAndPersistsTheSwitch() {
     when(config.getHuntMode()).thenReturn(GeigerConfiguration.HuntMode.PLAYER);
     run("mode");
-    verify(sender).sendMessage("admin.mode-current");
+    said(
+        sender,
+        STAFF,
+        "Hunt mode: player (player = a source per character, global = one shared source)");
     run("mode", "everyone");
     run("mode", "global", "now");
-    verify(sender, times(2)).sendMessage("admin.mode-usage");
+    String usage = "Usage: /geiger mode [player|global]";
+    said(sender, USAGE, usage, USAGE, usage);
     verify(manager, never()).reload();
     run("mode", "GLOBAL");
     assertEquals("global", plugin.getConfig().getString("source.mode"));
     verify(plugin).saveConfig();
     verify(manager).reload();
-    verify(sender).sendMessage("admin.mode-changed");
+    said(sender, STAFF, "Hunt mode switched to global.");
   }
 
   @Test
@@ -258,12 +332,15 @@ class GeigerCommandTest {
     when(config.getHuntMode()).thenReturn(GeigerConfiguration.HuntMode.GLOBAL);
     when(source.isPlacing(SourceHandler.SHARED)).thenReturn(true, false);
     run("locate");
-    verify(sender).sendMessage("admin.shared-source-relocating");
+    said(sender, STAFF, "The shared source is being placed right now.");
     run("locate", "Hunter");
-    verify(sender).sendMessage("admin.shared-no-source");
+    said(
+        sender,
+        STAFF,
+        "There is no shared source yet. One is buried when someone holds a live detector.");
     when(source.getSource(SourceHandler.SHARED)).thenReturn(new Location(world, 5, 40, -7));
     run("locate");
-    verify(sender).sendMessage("admin.shared-source-located");
+    said(sender, STAFF, "The shared cache is buried at X = 5 Y = 40 Z = -7 (world: world)");
   }
 
   @Test
@@ -271,22 +348,29 @@ class GeigerCommandTest {
     when(config.getHuntMode()).thenReturn(GeigerConfiguration.HuntMode.GLOBAL);
     run("move", "Hunter");
     run("move", "Hunter", "1", "2");
-    verify(sender, times(2)).sendMessage("admin.shared-move-usage");
+    String usage = "Usage: /geiger move [x z] (global mode)";
+    said(sender, USAGE, usage, USAGE, usage);
     run("move", "bad", "2");
-    verify(sender).sendMessage("admin.move-invalid-coords");
+    said(
+        sender,
+        ERROR,
+        "Coordinates must be numbers. Usage: /geiger move <player> [x z]");
     verifyNoInteractions(source);
     run("move");
     verify(source).clear(SourceHandler.SHARED);
-    verify(sender).sendMessage("admin.shared-move-cleared");
+    said(
+        sender,
+        STAFF,
+        "Shared source cleared. A new one is buried when someone next holds a detector.");
     CompletableFuture<Location> pending = new CompletableFuture<>();
     when(source.placeAt(SourceHandler.SHARED, 3, -4)).thenReturn(pending);
     run("move", "3", "-4");
-    verify(sender, never()).sendMessage("admin.shared-move-success");
+    said(sender);
     pending.complete(new Location(world, 3, 50, -4));
-    verify(sender).sendMessage("admin.shared-move-success");
+    said(sender, STAFF, "Shared cache buried at X = 3 Y = 50 Z = -4");
     when(source.placeAt(SourceHandler.SHARED, 1, 2)).thenReturn(CompletableFuture.completedFuture(null));
     run("move", "1", "2");
-    verify(sender).sendMessage("admin.move-failed");
+    said(sender, ERROR, "The source could not be moved.");
   }
 
   @Test

@@ -9,6 +9,7 @@ import org.bukkit.plugin.java.JavaPlugin;
 import net.tfminecraft.geigercounters.models.ItemReward;
 import net.tfminecraft.geigercounters.models.TierReward;
 import net.tfminecraft.geigercounters.utils.Utils;
+import net.tfminecraft.tlibs.feedback.PluginMessages;
 
 import java.io.File;
 import java.util.ArrayList;
@@ -89,7 +90,7 @@ public class GeigerConfiguration {
     private long limitWindowMillis;
 
     // Messages (messages.yml, not config.yml)
-    private Messages messages;
+    private PluginMessages messages;
     
     // Colors
     private ColorConfig closeRangeStartColor;
@@ -324,7 +325,7 @@ public class GeigerConfiguration {
     // ====================================
     private void loadMessages() {
         if (messages == null) {
-            messages = new Messages(plugin);
+            messages = PluginMessages.load(plugin);
         } else {
             messages.reload();
         }
@@ -487,7 +488,7 @@ public class GeigerConfiguration {
     public double getCloseRangeThreshold() { return closeRangeThreshold; }
     public double getThreeRingsDistance() { return threeRingsDistance; }
     public double getTwoRingsDistance() { return twoRingsDistance; }
-    public Messages getMessages() { return messages; }
+    public PluginMessages getMessages() { return messages; }
     public boolean isBarEnabled() { return barEnabled; }
     public double getBarRange() { return barRange; }
     public double getBarFacingWeight() { return barFacingWeight; }

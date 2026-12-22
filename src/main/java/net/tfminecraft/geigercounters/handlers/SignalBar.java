@@ -2,12 +2,12 @@ package net.tfminecraft.geigercounters.handlers;
 
 import net.kyori.adventure.bossbar.BossBar;
 import net.kyori.adventure.text.Component;
-import net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer;
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
 import org.bukkit.entity.Player;
 import net.tfminecraft.geigercounters.config.GeigerConfiguration;
 import net.tfminecraft.geigercounters.utils.Closeness;
+import net.tfminecraft.tlibs.feedback.MessageType;
 
 import java.util.HashMap;
 import java.util.Iterator;
@@ -29,12 +29,6 @@ public class SignalBar {
 
     static final String TITLE = "player.signal-bar";
     static final String PINPOINT_TITLE = "player.signal-bar-close";
-
-    private static final LegacyComponentSerializer LEGACY = LegacyComponentSerializer.builder()
-        .character(LegacyComponentSerializer.SECTION_CHAR)
-        .hexColors()
-        .useUnusualXRepeatedCharacterHexFormat()
-        .build();
 
     private final GeigerConfiguration config;
 
@@ -83,7 +77,7 @@ public class SignalBar {
     }
 
     private Component title(String key) {
-        return LEGACY.deserialize(config.getMessages().get(key));
+        return config.getMessages().get(key, MessageType.INFO).component();
     }
 
     // ====================================

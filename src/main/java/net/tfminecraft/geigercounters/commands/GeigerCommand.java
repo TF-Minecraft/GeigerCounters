@@ -13,11 +13,13 @@ import org.bukkit.event.Listener;
 import org.bukkit.event.player.PlayerJoinEvent;
 import net.tfminecraft.geigercounters.config.GeigerConfiguration;
 import net.tfminecraft.geigercounters.config.GeigerConfiguration.HuntMode;
-import net.tfminecraft.geigercounters.config.Messages;
 import net.tfminecraft.geigercounters.handlers.SourceHandler;
 import net.tfminecraft.geigercounters.managers.GeigerManager;
 import net.tfminecraft.geigercounters.utils.Hunters;
 import net.tfminecraft.geigercounters.utils.Utils;
+import net.tfminecraft.tlibs.feedback.Arg;
+import net.tfminecraft.tlibs.feedback.MessageType;
+import net.tfminecraft.tlibs.feedback.PluginMessages;
 
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -56,8 +58,7 @@ public class GeigerCommand implements CommandExecutor, TabCompleter, Listener {
         knownNames.put(player.getUniqueId(), player.getName());
     }
 
-    // Fetched per use rather than cached - /geiger reload swaps the file
-    private Messages messages() {
+    private PluginMessages messages() {
         return manager.getConfiguration().getMessages();
     }
 
@@ -107,7 +108,7 @@ public class GeigerCommand implements CommandExecutor, TabCompleter, Listener {
             return;
         }
         if (args.length > 2 || (args.length == 1 && !(sender instanceof Player))) {
-            sender.sendMessage(messages().get("admin.locate-usage"));
+            messages().send(sender, "admin.locate-usage", MessageType.USAGE);
             return;
         }
 
@@ -118,22 +119,22 @@ public class GeigerCommand implements CommandExecutor, TabCompleter, Listener {
         }
 
         if (manager.getSourceHandler().isPlacing(hunter)) {
-            sender.sendMessage(messages().get("admin.source-relocating", "%player%", target.getName()));
+            messages().send(sender, "admin.source-relocating", MessageType.STAFF, Arg.text("player", target.getName()));
             return;
         }
 
         Location source = manager.getSourceHandler().getSource(hunter);
         if (source == null) {
-            sender.sendMessage(messages().get("admin.no-source", "%player%", target.getName()));
+            messages().send(sender, "admin.no-source", MessageType.STAFF, Arg.text("player", target.getName()));
             return;
         }
 
-        sender.sendMessage(messages().get("admin.source-located",
-            "%player%", target.getName(),
-            "%x%", source.getBlockX(),
-            "%y%", source.getBlockY(),
-            "%z%", source.getBlockZ(),
-            "%world%", source.getWorld().getName()));
+        messages().send(sender, "admin.source-located", MessageType.STAFF,
+            Arg.text("player", target.getName()),
+            Arg.text("x", source.getBlockX()),
+            Arg.text("y", source.getBlockY()),
+            Arg.text("z", source.getBlockZ()),
+            Arg.text("world", source.getWorld().getName()));
     }
 
     // /geiger move <player>         -> clear it; a new one is placed near them on their next hold
@@ -144,7 +145,7 @@ public class GeigerCommand implements CommandExecutor, TabCompleter, Listener {
             return;
         }
         if (args.length != 2 && args.length != 4) {
-            sender.sendMessage(messages().get("admin.move-usage"));
+            messages().send(sender, "admin.move-usage", MessageType.USAGE);
             return;
         }
 
@@ -161,7 +162,7 @@ public class GeigerCommand implements CommandExecutor, TabCompleter, Listener {
 
         if (args.length == 2) {
             manager.getSourceHandler().clear(hunter);
-            sender.sendMessage(messages().get("admin.move-cleared", "%player%", target.getName()));
+            messages().send(sender, "admin.move-cleared", MessageType.STAFF, Arg.text("player", target.getName()));
             return;
         }
 
@@ -180,7 +181,7 @@ public class GeigerCommand implements CommandExecutor, TabCompleter, Listener {
             }
             return new double[] {x, z};
         } catch (NumberFormatException e) {
-            sender.sendMessage(messages().get("admin.move-invalid-coords"));
+            messages().send(sender, "admin.move-invalid-coords", MessageType.ERROR);
             return null;
         }
     }
@@ -193,34 +194,34 @@ public class GeigerCommand implements CommandExecutor, TabCompleter, Listener {
     private void locateShared(CommandSender sender) {
         SourceHandler sources = manager.getSourceHandler();
         if (sources.isPlacing(SourceHandler.SHARED)) {
-            sender.sendMessage(messages().get("admin.shared-source-relocating"));
+            messages().send(sender, "admin.shared-source-relocating", MessageType.STAFF);
             return;
         }
 
         Location source = sources.getSource(SourceHandler.SHARED);
         if (source == null) {
-            sender.sendMessage(messages().get("admin.shared-no-source"));
+            messages().send(sender, "admin.shared-no-source", MessageType.STAFF);
             return;
         }
 
-        sender.sendMessage(messages().get("admin.shared-source-located",
-            "%x%", source.getBlockX(),
-            "%y%", source.getBlockY(),
-            "%z%", source.getBlockZ(),
-            "%world%", source.getWorld().getName()));
+        messages().send(sender, "admin.shared-source-located", MessageType.STAFF,
+            Arg.text("x", source.getBlockX()),
+            Arg.text("y", source.getBlockY()),
+            Arg.text("z", source.getBlockZ()),
+            Arg.text("world", source.getWorld().getName()));
     }
 
     // /geiger move       -> clear the shared source; a new one is buried on the next hold
     // /geiger move <x z> -> bury it under these coordinates
     private void moveShared(CommandSender sender, String[] args) {
         if (args.length != 1 && args.length != 3) {
-            sender.sendMessage(messages().get("admin.shared-move-usage"));
+            messages().send(sender, "admin.shared-move-usage", MessageType.USAGE);
             return;
         }
 
         if (args.length == 1) {
             manager.getSourceHandler().clear(SourceHandler.SHARED);
-            sender.sendMessage(messages().get("admin.shared-move-cleared"));
+            messages().send(sender, "admin.shared-move-cleared", MessageType.STAFF);
             return;
         }
 
@@ -234,14 +235,14 @@ public class GeigerCommand implements CommandExecutor, TabCompleter, Listener {
 
     private void sendSharedLocation(CommandSender sender, Location source) {
         if (source == null) {
-            sender.sendMessage(messages().get("admin.move-failed"));
+            messages().send(sender, "admin.move-failed", MessageType.ERROR);
             return;
         }
 
-        sender.sendMessage(messages().get("admin.shared-move-success",
-            "%x%", source.getBlockX(),
-            "%y%", source.getBlockY(),
-            "%z%", source.getBlockZ()));
+        messages().send(sender, "admin.shared-move-success", MessageType.STAFF,
+            Arg.text("x", source.getBlockX()),
+            Arg.text("y", source.getBlockY()),
+            Arg.text("z", source.getBlockZ()));
     }
 
     // /geiger mode        -> which mode is in use
@@ -249,14 +250,14 @@ public class GeigerCommand implements CommandExecutor, TabCompleter, Listener {
     //                        its own sources, so switching back resumes them.
     private void handleMode(CommandSender sender, String[] args) {
         if (args.length == 1) {
-            sender.sendMessage(messages().get("admin.mode-current",
-                "%mode%", manager.getConfiguration().getHuntMode().key()));
+            messages().send(sender, "admin.mode-current", MessageType.STAFF,
+                Arg.text("mode", manager.getConfiguration().getHuntMode().key()));
             return;
         }
 
         HuntMode mode = args.length == 2 ? HuntMode.parse(args[1]) : null;
         if (mode == null) {
-            sender.sendMessage(messages().get("admin.mode-usage"));
+            messages().send(sender, "admin.mode-usage", MessageType.USAGE);
             return;
         }
 
@@ -264,14 +265,15 @@ public class GeigerCommand implements CommandExecutor, TabCompleter, Listener {
         manager.getPlugin().saveConfig();
         manager.reload();
 
-        sender.sendMessage(messages().get("admin.mode-changed", "%mode%", mode.key()));
+        messages().send(sender, "admin.mode-changed", MessageType.STAFF, Arg.text("mode", mode.key()));
+        warnAboutMessageFiles(sender);
     }
 
     // Sources belong to characters, so the target has to be online to know which one
     private Player onlineTarget(CommandSender sender, String name) {
         Player target = Bukkit.getPlayerExact(name);
         if (target == null) {
-            sender.sendMessage(messages().get("admin.player-offline", "%player%", name));
+            messages().send(sender, "admin.player-offline", MessageType.ERROR, Arg.text("player", name));
         }
         return target;
     }
@@ -279,7 +281,7 @@ public class GeigerCommand implements CommandExecutor, TabCompleter, Listener {
     private UUID hunterOf(CommandSender sender, Player target) {
         Optional<UUID> hunter = Hunters.of(target);
         if (hunter.isEmpty()) {
-            sender.sendMessage(messages().get("admin.no-character", "%player%", target.getName()));
+            messages().send(sender, "admin.no-character", MessageType.ERROR, Arg.text("player", target.getName()));
             return null;
         }
         return hunter.get();
@@ -288,26 +290,26 @@ public class GeigerCommand implements CommandExecutor, TabCompleter, Listener {
     // Called once the chunk load behind the move has resolved
     private void sendNewLocation(CommandSender sender, String name, Location source) {
         if (source == null) {
-            sender.sendMessage(messages().get("admin.move-failed"));
+            messages().send(sender, "admin.move-failed", MessageType.ERROR);
             return;
         }
 
-        sender.sendMessage(messages().get("admin.move-success",
-            "%player%", name,
-            "%x%", source.getBlockX(),
-            "%y%", source.getBlockY(),
-            "%z%", source.getBlockZ()));
+        messages().send(sender, "admin.move-success", MessageType.STAFF,
+            Arg.text("player", name),
+            Arg.text("x", source.getBlockX()),
+            Arg.text("y", source.getBlockY()),
+            Arg.text("z", source.getBlockZ()));
     }
 
     // /geiger limits <player> -> how many collections that player has left
     private void handleLimits(CommandSender sender, String[] args) {
         if (args.length != 2) {
-            sender.sendMessage(messages().get("admin.limits-usage"));
+            messages().send(sender, "admin.limits-usage", MessageType.USAGE);
             return;
         }
 
         if (!manager.getConfiguration().isLimitEnabled()) {
-            sender.sendMessage(messages().get("admin.limits-disabled"));
+            messages().send(sender, "admin.limits-disabled", MessageType.STAFF);
             return;
         }
 
@@ -320,23 +322,23 @@ public class GeigerCommand implements CommandExecutor, TabCompleter, Listener {
         int max = manager.getConfiguration().getLimitDrops();
         String window = Utils.formatDuration(manager.getConfiguration().getLimitWindowMillis());
 
-        sender.sendMessage(messages().get("admin.limits-status",
-            "%player%", args[1],
-            "%remaining%", remaining,
-            "%max%", max,
-            "%window%", window));
+        messages().send(sender, "admin.limits-status", MessageType.STAFF,
+            Arg.text("player", args[1]),
+            Arg.text("remaining", remaining),
+            Arg.text("max", max),
+            Arg.text("window", window));
 
         if (remaining == 0) {
             long wait = manager.getDropLimitManager().getMillisUntilNextDrop(target.getUniqueId());
-            sender.sendMessage(messages().get("admin.limits-next-drop",
-                "%time%", Utils.formatDuration(wait)));
+            messages().send(sender, "admin.limits-next-drop", MessageType.STAFF,
+                Arg.text("time", Utils.formatDuration(wait)));
         }
     }
 
     // /geiger resetlimits <player> -> clear that player's collection history
     private void handleResetLimits(CommandSender sender, String[] args) {
         if (args.length != 2) {
-            sender.sendMessage(messages().get("admin.resetlimits-usage"));
+            messages().send(sender, "admin.resetlimits-usage", MessageType.USAGE);
             return;
         }
 
@@ -346,7 +348,7 @@ public class GeigerCommand implements CommandExecutor, TabCompleter, Listener {
         }
 
         manager.getDropLimitManager().reset(target.getUniqueId());
-        sender.sendMessage(messages().get("admin.resetlimits-success", "%player%", args[1]));
+        messages().send(sender, "admin.resetlimits-success", MessageType.STAFF, Arg.text("player", args[1]));
     }
 
     // Offline lookup so limits can be inspected while the player is away
@@ -354,7 +356,7 @@ public class GeigerCommand implements CommandExecutor, TabCompleter, Listener {
     private OfflinePlayer resolvePlayer(CommandSender sender, String name) {
         OfflinePlayer target = Bukkit.getOfflinePlayer(name);
         if (!target.hasPlayedBefore() && !target.isOnline()) {
-            sender.sendMessage(messages().get("admin.unknown-player", "%player%", name));
+            messages().send(sender, "admin.unknown-player", MessageType.ERROR, Arg.text("player", name));
             return null;
         }
         return target;
@@ -367,22 +369,22 @@ public class GeigerCommand implements CommandExecutor, TabCompleter, Listener {
         String available = String.join(", ", config.getDropListNames());
 
         if (args.length == 1) {
-            sender.sendMessage(messages().get("admin.droplist-current",
-                "%list%", config.getActiveDropList(),
-                "%lists%", available));
+            messages().send(sender, "admin.droplist-current", MessageType.STAFF,
+                Arg.text("list", config.getActiveDropList()),
+                Arg.text("lists", available));
             return;
         }
 
         if (args.length != 2) {
-            sender.sendMessage(messages().get("admin.droplist-usage"));
+            messages().send(sender, "admin.droplist-usage", MessageType.USAGE);
             return;
         }
 
         String name = args[1];
         if (!config.getDropListNames().contains(name)) {
-            sender.sendMessage(messages().get("admin.droplist-unknown",
-                "%list%", name,
-                "%lists%", available));
+            messages().send(sender, "admin.droplist-unknown", MessageType.ERROR,
+                Arg.text("list", name),
+                Arg.text("lists", available));
             return;
         }
 
@@ -390,16 +392,26 @@ public class GeigerCommand implements CommandExecutor, TabCompleter, Listener {
         manager.getPlugin().saveConfig();
         manager.reload();
 
-        sender.sendMessage(messages().get("admin.droplist-changed", "%list%", name));
+        messages().send(sender, "admin.droplist-changed", MessageType.STAFF, Arg.text("list", name));
+        warnAboutMessageFiles(sender);
     }
 
     private void handleReload(CommandSender sender) {
         manager.reload();
-        sender.sendMessage(messages().get("admin.reloaded"));
+        messages().send(sender, "admin.reloaded", MessageType.STAFF);
+        warnAboutMessageFiles(sender);
+    }
+
+    // A message file that is broken still counts as reloaded, so say so
+    private void warnAboutMessageFiles(CommandSender sender) {
+        int problems = messages().problems().size();
+        if (problems > 0) {
+            messages().send(sender, "admin.reload-problems", MessageType.STAFF, Arg.text("count", problems));
+        }
     }
 
     private void sendUsage(CommandSender sender) {
-        sender.sendMessage(messages().get("admin.usage"));
+        messages().send(sender, "admin.usage", MessageType.USAGE);
     }
 
     // ====================================

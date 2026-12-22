@@ -1,8 +1,8 @@
 package net.tfminecraft.geigercounters.handlers;
 
 import net.tfminecraft.tlibs.objects.api.ItemAPI;
+import net.kyori.adventure.text.Component;
 import org.bukkit.Bukkit;
-import org.bukkit.ChatColor;
 import org.bukkit.Chunk;
 import org.bukkit.HeightMap;
 import org.bukkit.Location;
@@ -23,6 +23,10 @@ import net.tfminecraft.geigercounters.metrics.UsageStats;
 import net.tfminecraft.geigercounters.models.ItemReward;
 import net.tfminecraft.geigercounters.models.TierReward;
 import net.tfminecraft.geigercounters.utils.Utils;
+import net.tfminecraft.tlibs.feedback.Arg;
+import net.tfminecraft.tlibs.feedback.Message;
+import net.tfminecraft.tlibs.feedback.MessageType;
+import net.tfminecraft.tlibs.feedback.PluginMessages;
 import net.tfminecraft.geigercounters.validators.SpawnLocationFilter;
 
 import java.io.File;
@@ -401,10 +405,10 @@ public class SourceHandler {
 
         long waitMillis = dropLimits.getMillisUntilNextDrop(player.getUniqueId());
 
-        player.sendMessage(config.getMessages().get("player.limit-reached",
-            "%max%", config.getLimitDrops(),
-            "%window%", Utils.formatDuration(config.getLimitWindowMillis()),
-            "%time%", Utils.formatDuration(waitMillis)));
+        config.getMessages().send(player, "player.limit-reached", MessageType.ERROR,
+            Arg.text("max", config.getLimitDrops()),
+            Arg.text("window", Utils.formatDuration(config.getLimitWindowMillis())),
+            Arg.text("time", Utils.formatDuration(waitMillis)));
     }
 
     private void collectSource(Player player, UUID hunter, Location collected, EquipmentSlot geigerSlot) {
@@ -422,19 +426,23 @@ public class SourceHandler {
         cacheMenu.open(player, rollReward(player));
     }
 
-    // One line: the find, then the spent counter. A blank half is left out.
-    // A reset between them stops the first half's colour and format carrying over.
+    // One line: the find, then the spent counter, each in its own look.
+    // A blank half is left out.
     private void notifyPlayerOfCollection(Player player) {
-        String found = config.getMessages().get("player.found-source");
-        String spent = config.getMessages().get("player.dead-geiger");
-        if (found.isBlank() || spent.isBlank()) {
-            String only = found.isBlank() ? spent : found;
-            if (!only.isBlank()) {
-                player.sendMessage(only);
-            }
-            return;
+        PluginMessages messages = config.getMessages();
+        Message found = messages.get("player.found-source", MessageType.INFO);
+        Message spent = messages.get("player.dead-geiger", MessageType.INFO);
+        boolean hasFound = !found.plain().isBlank();
+        boolean hasSpent = !spent.plain().isBlank();
+        if (hasFound && hasSpent) {
+            Component line = Component.textOfChildren(
+                found.component().append(Component.space()), spent.component());
+            messages.text("{line}", MessageType.INFO, Arg.component("line", line)).send(player);
+        } else if (hasFound) {
+            found.send(player);
+        } else if (hasSpent) {
+            spent.send(player);
         }
-        player.sendMessage(found + " " + ChatColor.RESET + spent);
     }
 
     private void replaceGeigerWithDeadVersion(Player player, EquipmentSlot geigerSlot) {

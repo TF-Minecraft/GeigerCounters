@@ -14,6 +14,8 @@ import net.tfminecraft.geigercounters.events.GeigerSourceCollectEvent;
 import net.tfminecraft.geigercounters.managers.DropLimitManager;
 import net.tfminecraft.geigercounters.models.*;
 import net.tfminecraft.geigercounters.validators.SpawnLocationFilter;
+import net.tfminecraft.geigercounters.geiger_counter;
+import net.tfminecraft.tlibs.feedback.*;
 import net.tfminecraft.tlibs.objects.api.ItemAPI;
 import org.bukkit.*;
 import org.bukkit.block.Block;
@@ -39,7 +41,7 @@ class SourceHandlerTest {
   SourceHandler handler;
   Player player;
   PlayerInventory inventory;
-  Messages messages;
+  SentMessages sent;
   UUID hunter = UUID.randomUUID();
   Location origin;
 
@@ -71,9 +73,8 @@ class SourceHandlerTest {
     when(world.getHighestBlockYAt(anyInt(), anyInt(), eq(HeightMap.MOTION_BLOCKING_NO_LEAVES))).thenReturn(70);
     when(world.getChunkAtAsync(anyInt(), anyInt(), eq(true)))
         .thenReturn(CompletableFuture.completedFuture(mock(Chunk.class)));
-    messages = mock(Messages.class);
-    when(config.getMessages()).thenReturn(messages);
-    when(messages.get(anyString(), any(Object[].class))).thenReturn("message");
+    when(config.getMessages()).thenReturn(PluginMessages.bundled(geiger_counter.class));
+    sent = SentMessages.record();
     player = mock(Player.class);
     inventory = mock(PlayerInventory.class);
     when(player.getInventory()).thenReturn(inventory);
@@ -88,6 +89,23 @@ class SourceHandlerTest {
     when(player.getLocation()).thenReturn(origin);
     when(limits.canCollect(player)).thenReturn(true);
     handler = new SourceHandler(plugin, config, api, filter, limits, menu);
+  }
+
+  @AfterEach
+  void stopRecording() {
+    sent.close();
+  }
+
+  // Texts a server wrote for the two halves of the collection line
+  void halves(String found, String spent) throws Exception {
+    when(plugin.getName()).thenReturn("geiger_counter");
+    when(plugin.getResource(anyString()))
+        .thenAnswer(call -> getClass().getResourceAsStream("/" + call.getArgument(0)));
+    Files.writeString(
+        directory.resolve("messages.yml"),
+        "player:\n  found-source: '" + found + "'\n  dead-geiger: '" + spent + "'\n");
+    PluginMessages messages = PluginMessages.load(plugin);
+    when(config.getMessages()).thenReturn(messages);
   }
 
   void place() {
@@ -451,7 +469,11 @@ class SourceHandlerTest {
     when(config.getLimitWindowMillis()).thenReturn(60000L);
     handler.open(player, hunter, EquipmentSlot.HAND);
     handler.open(player, hunter, EquipmentSlot.HAND);
-    verify(player, times(1)).sendMessage("message");
+    assertEquals(1, sent.all().size());
+    sent.assertSent(
+        player,
+        MessageType.ERROR,
+        "You have reached the Arcane Cache limit of 3 per 1m. Try again in 0s.");
     assertSame(old, handler.getSource(hunter));
     verify(limits, never()).recordCollection(any());
     verifyNoInteractions(menu);
@@ -494,35 +516,42 @@ class SourceHandlerTest {
   }
 
   @Test
-  void collectionSendsTheFindAndTheSpentCounterAsOneLine() {
-    when(messages.get("player.found-source")).thenReturn("Found!");
-    when(messages.get("player.dead-geiger")).thenReturn("Spent.");
-    place();
-    collect(EquipmentSlot.HAND);
-    verify(player).sendMessage("Found! \u00a7rSpent.");
-    verify(player, times(1)).sendMessage(anyString());
+  void collectionSendsTheFindAndTheSpentCounterAsOneLineLookingAsBefore() throws Exception {
+    for (int run = 0; run < 2; run++) {
+      place();
+      collect(EquipmentSlot.HAND);
+      assertEquals(1, sent.all().size());
+      SentMessages.Sent line = sent.all().get(0);
+      assertSame(player, line.to());
+      assertEquals(Set.of(Channel.CHAT), line.message().channels());
+      assertEquals(
+          Looks.before("&#AA00FFYou found the arcane source! &r&7&oYour detector is spent."),
+          Looks.runs(line.message().component()));
+      sent.clear();
+      // The second time with the lines the servers have now
+      halves("#AA00FFYou found the arcane source!", "&7&oYour detector is spent.");
+    }
   }
 
   @Test
-  void theFirstHalfsFormattingDoesNotCarryIntoTheSecond() {
-    when(messages.get("player.found-source")).thenReturn("\u00a75\u00a7oFound!");
-    when(messages.get("player.dead-geiger")).thenReturn("\u00a7lSpent.");
+  void theFirstHalfsFormattingDoesNotCarryIntoTheSecond() throws Exception {
+    halves("&5&oFound!", "&f&lSpent.");
     place();
     collect(EquipmentSlot.HAND);
-    verify(player).sendMessage("\u00a75\u00a7oFound! \u00a7r\u00a7lSpent.");
+    assertEquals(
+        Looks.before("&5&oFound! &r&f&lSpent."),
+        Looks.runs(sent.all().get(0).message().component()));
   }
 
   @Test
-  void aBlankHalfOfTheCollectionLineIsLeftOut() {
-    when(messages.get("player.found-source")).thenReturn("Found!", " ", "");
-    when(messages.get("player.dead-geiger")).thenReturn("", "Spent.", "");
-    for (int run = 0; run < 3; run++) {
+  void aBlankHalfOfTheCollectionLineIsLeftOut() throws Exception {
+    for (List<String> halves : List.of(List.of("Found!", ""), List.of(" ", "Spent."), List.of("", ""))) {
+      halves(halves.get(0), halves.get(1));
       place();
       collect(EquipmentSlot.HAND);
     }
-    verify(player).sendMessage("Found!");
-    verify(player).sendMessage("Spent.");
-    verify(player, times(2)).sendMessage(anyString());
+    assertEquals(
+        List.of("Found!", "Spent."), sent.all().stream().map(one -> one.message().plain()).toList());
   }
 
   @Test
@@ -607,10 +636,10 @@ class SourceHandlerTest {
     var field = SourceHandler.class.getDeclaredField("lastLimitMessage");
     field.setAccessible(true);
     @SuppressWarnings("unchecked")
-    Map<UUID, Long> sent = (Map<UUID, Long>) field.get(handler);
-    sent.put(player.getUniqueId(), System.currentTimeMillis() - 16000);
+    Map<UUID, Long> times = (Map<UUID, Long>) field.get(handler);
+    times.put(player.getUniqueId(), System.currentTimeMillis() - 16000);
     handler.open(player, hunter, EquipmentSlot.HAND);
-    verify(player, times(2)).sendMessage("message");
+    assertEquals(2, sent.all().size());
   }
 
   @Test

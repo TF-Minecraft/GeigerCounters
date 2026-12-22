@@ -20,6 +20,8 @@ import net.tfminecraft.geigercounters.validators.GeigerValidator;
 import net.tfminecraft.geigercounters.utils.Hunters;
 import net.tfminecraft.geigercounters.validators.SpawnLocationFilter;
 import net.tfminecraft.geigercounters.utils.Utils;
+import net.tfminecraft.tlibs.feedback.Arg;
+import net.tfminecraft.tlibs.feedback.MessageType;
 
 import java.util.HashMap;
 import java.util.HashSet;
@@ -239,10 +241,10 @@ public class GeigerManager implements BuriedChest.Actions {
         lastEquipNotice.put(player.getUniqueId(), now);
 
         long waitMillis = dropLimitManager.getMillisUntilNextDrop(player.getUniqueId());
-        player.sendMessage(configuration.getMessages().get("player.limit-on-equip",
-            "%max%", configuration.getLimitDrops(),
-            "%window%", Utils.formatDuration(configuration.getLimitWindowMillis()),
-            "%time%", Utils.formatDuration(waitMillis)));
+        configuration.getMessages().send(player, "player.limit-on-equip", MessageType.WARNING,
+            Arg.text("max", configuration.getLimitDrops()),
+            Arg.text("window", Utils.formatDuration(configuration.getLimitWindowMillis())),
+            Arg.text("time", Utils.formatDuration(waitMillis)));
     }
 
     // Returns the hand holding a Geiger Counter, or null if neither
@@ -346,7 +348,7 @@ public class GeigerManager implements BuriedChest.Actions {
         if (hunter.isEmpty()) {
             return;
         }
-        player.sendMessage(configuration.getMessages().get("player.cache-protected"));
+        configuration.getMessages().send(player, "player.cache-protected", MessageType.INFO);
         buriedChest.hide(player);
         placeSource(hunter.get(), player);
     }

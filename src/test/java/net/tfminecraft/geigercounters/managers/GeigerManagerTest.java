@@ -7,7 +7,11 @@ import java.lang.reflect.*;
 import java.util.*;
 import java.util.logging.Logger;
 import net.tfminecraft.geigercounters.config.GeigerConfiguration;
-import net.tfminecraft.geigercounters.config.Messages;
+import net.tfminecraft.geigercounters.config.Looks;
+import net.tfminecraft.geigercounters.geiger_counter;
+import net.tfminecraft.tlibs.feedback.MessageType;
+import net.tfminecraft.tlibs.feedback.PluginMessages;
+import net.tfminecraft.tlibs.feedback.SentMessages;
 import net.tfminecraft.geigercounters.handlers.*;
 import net.tfminecraft.geigercounters.utils.Hunters;
 import net.tfminecraft.geigercounters.validators.*;
@@ -34,7 +38,7 @@ class GeigerManagerTest {
   GeigerConfiguration config;
   World world;
   DropLimitManager drops;
-  Messages messages;
+  SentMessages sent;
   long now = 1_000_000L;
   UUID hunter = UUID.randomUUID();
 
@@ -65,16 +69,16 @@ class GeigerManagerTest {
     drops = mock(DropLimitManager.class);
     when(drops.canCollect(any())).thenReturn(true);
     set(manager, "dropLimitManager", drops);
-    messages = mock(Messages.class);
-    when(config.getMessages()).thenReturn(messages);
+    when(config.getMessages()).thenReturn(PluginMessages.bundled(geiger_counter.class));
+    sent = SentMessages.record();
     when(config.getLimitDrops()).thenReturn(1);
     when(config.getLimitWindowMillis()).thenReturn(84_600_000L);
-    when(messages.get(eq("player.limit-on-equip"), any(Object[].class))).thenReturn("wait");
     set(manager, "clock", (java.util.function.LongSupplier) () -> now);
   }
 
   @AfterEach
   void cleanup() throws Exception {
+    sent.close();
     set(null, "instance", null);
   }
 
@@ -142,12 +146,14 @@ class GeigerManagerTest {
     when(drops.canCollect(p)).thenReturn(false);
     when(drops.getMillisUntilNextDrop(p.getUniqueId())).thenReturn(3_600_000L);
     check(p);
-    verify(messages).get("player.limit-on-equip", "%max%", 1, "%window%", "23h 30m", "%time%", "1h");
-    verify(p).sendMessage("wait");
+    sent.assertSent(
+        p,
+        MessageType.WARNING,
+        "You can't open another Arcane Cache for 1h. The detector will still lead you to it.");
     // Still holding it: no repeat, and the hunt keeps running
     now += 600_000L;
     check(p);
-    verify(p, times(1)).sendMessage(anyString());
+    assertEquals(1, sent.all().size());
     verify(source, times(2)).placeNear(hunter, p.getLocation());
   }
 
@@ -162,14 +168,14 @@ class GeigerManagerTest {
     when(validator.isGeigerCounter(held)).thenReturn(true);
     now += 299_999L;
     check(p);
-    verify(p, times(1)).sendMessage(anyString());
+    assertEquals(1, sent.all().size());
     // Put away and picked up again once five minutes have passed
     when(validator.isGeigerCounter(held)).thenReturn(false);
     check(p);
     when(validator.isGeigerCounter(held)).thenReturn(true);
     now += 1L;
     check(p);
-    verify(p, times(2)).sendMessage(anyString());
+    assertEquals(2, sent.all().size());
   }
 
   @Test
@@ -182,11 +188,11 @@ class GeigerManagerTest {
     check(p);
     when(p.getWorld()).thenReturn(world);
     check(p);
-    verify(p, times(2)).sendMessage(anyString());
+    assertEquals(2, sent.all().size());
     now += 300_000L;
     check(Optional.empty(), p);
     check(p);
-    verify(p, times(3)).sendMessage(anyString());
+    assertEquals(3, sent.all().size());
   }
 
   @Test
@@ -195,8 +201,7 @@ class GeigerManagerTest {
     when(drops.canCollect(noCharacter)).thenReturn(false);
     check(free);
     check(Optional.empty(), noCharacter);
-    verify(free, never()).sendMessage(anyString());
-    verify(noCharacter, never()).sendMessage(anyString());
+    sent.assertNothingSent();
     verify(drops, never()).canCollect(noCharacter);
   }
 
@@ -307,9 +312,6 @@ class GeigerManagerTest {
 
   @Test
   void protectedGroundMovesTheCacheAndSaysSo() {
-    Messages messages = mock(Messages.class);
-    when(config.getMessages()).thenReturn(messages);
-    when(messages.get("player.cache-protected")).thenReturn("warded");
     Player p = player(world, true, false);
     try (var h = mockStatic(Hunters.class)) {
       h.when(() -> Hunters.of(p)).thenReturn(Optional.empty(), Optional.of(hunter));
@@ -317,7 +319,12 @@ class GeigerManagerTest {
       verifyNoInteractions(source);
       manager.groundProtected(p);
     }
-    verify(p).sendMessage("warded");
+    assertEquals(1, sent.all().size());
+    SentMessages.Sent warded = sent.all().get(0);
+    assertSame(p, warded.to());
+    assertEquals(
+        Looks.before("&7This ground is warded. The signal fades and settles somewhere else."),
+        Looks.runs(warded.message().component()));
     verify(chest).hide(p);
     verify(source).placeNear(hunter, p.getLocation());
   }
@@ -352,7 +359,6 @@ class GeigerManagerTest {
     Player p = player(world, true, false);
     open(Optional.of(hunter), p, block);
     verify(source).open(p, SourceHandler.SHARED, EquipmentSlot.HAND);
-    when(config.getMessages()).thenReturn(mock(Messages.class));
     try (var h = mockStatic(Hunters.class)) {
       h.when(() -> Hunters.of(p)).thenReturn(Optional.of(hunter));
       manager.groundProtected(p);

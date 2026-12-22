@@ -10,7 +10,8 @@ import java.util.Map;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 import net.tfminecraft.geigercounters.config.GeigerConfiguration;
-import net.tfminecraft.geigercounters.config.Messages;
+import net.tfminecraft.geigercounters.geiger_counter;
+import net.tfminecraft.tlibs.feedback.PluginMessages;
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
 import org.bukkit.World;
@@ -36,9 +37,7 @@ class CacheMenuTest {
   @BeforeEach
   void setUp() {
     GeigerConfiguration config = mock(GeigerConfiguration.class);
-    Messages messages = mock(Messages.class);
-    when(config.getMessages()).thenReturn(messages);
-    when(messages.get("player.cache-title")).thenReturn("Arcane Cache");
+    when(config.getMessages()).thenReturn(PluginMessages.bundled(geiger_counter.class));
     menu = new CacheMenu(config);
     player = mock(Player.class);
     pockets = mock(PlayerInventory.class);

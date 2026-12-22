@@ -3,12 +3,14 @@ package net.tfminecraft.geigercounters.handlers;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
+import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 import net.kyori.adventure.bossbar.BossBar;
-import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 import net.tfminecraft.geigercounters.config.GeigerConfiguration;
-import net.tfminecraft.geigercounters.config.Messages;
+import net.tfminecraft.geigercounters.config.Looks;
+import net.tfminecraft.geigercounters.geiger_counter;
+import net.tfminecraft.tlibs.feedback.PluginMessages;
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
 import org.bukkit.World;
@@ -18,6 +20,10 @@ import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 
 class SignalBarTest {
+  // The titles as 2.6.0 showed them
+  static final List<Looks.Run> SIGNAL = Looks.before("&#AA00FFArcane Signal");
+  static final List<Looks.Run> DIG = Looks.before("&#AA00FFArcane Signal &7- dig close by");
+
   GeigerConfiguration config;
   SignalBar bar;
   World world;
@@ -27,10 +33,7 @@ class SignalBarTest {
   @BeforeEach
   void setUp() {
     config = mock(GeigerConfiguration.class);
-    Messages messages = mock(Messages.class);
-    when(config.getMessages()).thenReturn(messages);
-    when(messages.get("player.signal-bar")).thenReturn("§x§a§a§0§0§f§fArcane signal");
-    when(messages.get("player.signal-bar-close")).thenReturn("Dig close by");
+    when(config.getMessages()).thenReturn(PluginMessages.bundled(geiger_counter.class));
     when(config.getPinpointRange()).thenReturn(10.0);
     when(config.isBarEnabled()).thenReturn(true);
     when(config.getBarRange()).thenReturn(100.0);
@@ -70,12 +73,12 @@ class SignalBarTest {
     BossBar shown = shown();
     bar.pinpoint(player, 4);
     assertEquals(0.6f, shown.progress(), 1e-6);
-    assertEquals("Dig close by", PlainTextComponentSerializer.plainText().serialize(shown.name()));
+    assertEquals(DIG, Looks.runs(shown.name()));
     bar.pinpoint(player, 30);
     assertEquals(0f, shown.progress(), 1e-6);
     bar.update(player, new Location(world, 0, 64, 50), 50);
     assertEquals(AT_50, shown.progress(), 1e-6);
-    assertEquals("Arcane signal", PlainTextComponentSerializer.plainText().serialize(shown.name()));
+    assertEquals(SIGNAL, Looks.runs(shown.name()));
     verify(player, times(1)).showBossBar(any(BossBar.class));
   }
 
@@ -83,7 +86,7 @@ class SignalBarTest {
   void aPinpointReadingCanOpenTheBar() {
     bar.pinpoint(player, 0);
     assertEquals(1f, shown().progress(), 1e-6);
-    assertEquals("Dig close by", PlainTextComponentSerializer.plainText().serialize(shown().name()));
+    assertEquals(DIG, Looks.runs(shown().name()));
   }
 
   @Test

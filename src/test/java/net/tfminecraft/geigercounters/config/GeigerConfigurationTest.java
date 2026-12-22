@@ -9,6 +9,8 @@ import java.util.List;
 import java.util.Set;
 import java.util.concurrent.TimeUnit;
 import java.util.logging.Logger;
+import net.tfminecraft.tlibs.feedback.MessageType;
+import net.tfminecraft.tlibs.feedback.PluginMessages;
 import org.bukkit.Bukkit;
 import org.bukkit.Material;
 import org.bukkit.World;
@@ -31,6 +33,7 @@ class GeigerConfigurationTest {
     yaml = new YamlConfiguration();
     world = mock(World.class);
     when(plugin.getConfig()).thenReturn(yaml);
+    when(plugin.getName()).thenReturn("geiger_counter");
     when(plugin.getDataFolder()).thenReturn(directory.toFile());
     when(plugin.getLogger()).thenReturn(Logger.getAnonymousLogger());
     when(plugin.getResource(anyString()))
@@ -89,7 +92,9 @@ class GeigerConfigurationTest {
     assertTrue(filters.getBlockedBlocks().isEmpty());
     assertTrue(filters.getBlacklistedRegions().isEmpty());
     assertTrue(configuration.getTierRewards().isEmpty());
-    assertEquals("custom", configuration.getMessages().get("player.found-source"));
+    assertEquals(
+        "custom",
+        configuration.getMessages().get("player.found-source", MessageType.INFO).plain());
   }
 
   static void assertColor(GeigerConfiguration.ColorConfig color, int red, int green, int blue) {
@@ -221,7 +226,7 @@ class GeigerConfigurationTest {
     yaml.set("sound.min-rate", -5);
     yaml.set("sound.max-rate", -2);
     load();
-    Messages messages = configuration.getMessages();
+    PluginMessages messages = configuration.getMessages();
     assertFalse(configuration.isLimitEnabled());
     assertFalse(configuration.isSoundEnabled());
     assertEquals(0, configuration.getSoundMinRate());
@@ -230,7 +235,7 @@ class GeigerConfigurationTest {
     Files.writeString(directory.resolve("messages.yml"), "player:\n  found-source: changed\n");
     load();
     assertSame(messages, configuration.getMessages());
-    assertEquals("changed", messages.get("player.found-source"));
+    assertEquals("changed", messages.get("player.found-source", MessageType.INFO).plain());
   }
 
   @Test

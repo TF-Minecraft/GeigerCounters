@@ -9,6 +9,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Set;
 import java.util.logging.Logger;
 import org.bukkit.Bukkit;
 import org.bukkit.configuration.file.YamlConfiguration;
@@ -23,7 +24,6 @@ class ConfigMigratorTest {
   YamlConfiguration live;
   ConfigMigrator migrator;
   String packagedConfig = "config-version: 8\nsource:\n  world: world\n";
-  String packagedMessages = "player:\n  found-source: shipped\nadmin:\n  help: help\n";
 
   @BeforeEach
   void setUp() throws Exception {
@@ -33,7 +33,6 @@ class ConfigMigratorTest {
     when(plugin.getConfig()).thenReturn(live);
     when(plugin.getLogger()).thenReturn(Logger.getAnonymousLogger());
     when(plugin.getResource("config.yml")).thenAnswer(invocation -> stream(packagedConfig));
-    when(plugin.getResource("messages.yml")).thenAnswer(invocation -> stream(packagedMessages));
     doAnswer(
             invocation -> {
               live.save(directory.resolve("config.yml").toFile());
@@ -41,13 +40,6 @@ class ConfigMigratorTest {
             })
         .when(plugin)
         .saveConfig();
-    doAnswer(
-            invocation -> {
-              Files.writeString(directory.resolve("messages.yml"), packagedMessages);
-              return null;
-            })
-        .when(plugin)
-        .saveResource("messages.yml", false);
     migrator = new ConfigMigrator(plugin);
   }
 
@@ -64,11 +56,31 @@ class ConfigMigratorTest {
   }
 
   @Test
-  void freshInstallCreatesMessagesWithoutAttemptingConfigMigration() {
+  void freshInstallWritesNoMessagesAndAttemptsNoConfigMigration() {
     migrator.migrate();
-    verify(plugin).saveResource("messages.yml", false);
     verify(plugin, never()).saveConfig();
-    assertEquals("shipped", messages().getString("player.found-source"));
+    assertFalse(Files.exists(directory.resolve("messages.yml")));
+  }
+
+  // The file only holds what the server changed, so missing texts are not added to it
+  @Test
+  void currentMessagesFilesAreNeverWritten() throws Exception {
+    String partial = "# ours\nplayer:\n  found-source: ''\n  signal-bar:   keep\n";
+    for (String file : List.of(partial, TextsTest.resource(TextsTest.OLD_FILE), "player: [\n", "")) {
+      Files.writeString(directory.resolve("messages.yml"), file);
+      migrator.migrate();
+      assertEquals(file, Files.readString(directory.resolve("messages.yml")));
+    }
+  }
+
+  @Test
+  void oldWordingStaysInConfigWhileMessagesFileIsBroken() throws Exception {
+    Files.writeString(directory.resolve("messages.yml"), "player: [\n");
+    live.set("messages.found-source", "custom");
+    saveLive();
+    migrator.migrate();
+    assertEquals("player: [\n", Files.readString(directory.resolve("messages.yml")));
+    assertEquals("custom", live.getString("messages.found-source"));
   }
 
   @Test
@@ -211,7 +223,7 @@ class ConfigMigratorTest {
     YamlConfiguration messages = messages();
     assertEquals("custom", messages.getString("player.found-source"));
     assertEquals("new", messages.getString("player.dead-geiger"));
-    assertEquals("help", messages.getString("admin.help"));
+    assertEquals(Set.of("player"), messages.getKeys(false));
     assertFalse(messages.contains("found-source"));
     assertFalse(messages.contains("dead-geiger"));
   }

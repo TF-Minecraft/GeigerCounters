@@ -114,52 +114,6 @@ public class LifecycleUtilitiesTest {
   }
 
   @Test
-  void messagesReadLiveValuesFallbackToPackagedDefaultsAndReplaceAllPairs() throws Exception {
-    JavaPlugin plugin = messagePlugin();
-    Files.writeString(directory.resolve("messages.yml"), "custom: '&aFound %item% x%amount%'\n");
-    when(plugin.getResource("messages.yml")).thenAnswer(invocation -> stream("default: shipped\n"));
-    Messages messages = new Messages(plugin);
-    assertEquals("§aFound gem x3", messages.get("custom", "%item%", "gem", "%amount%", 3));
-    assertEquals("shipped", messages.get("default"));
-    assertEquals("§aFound %item% x%amount%", messages.get("custom", "unpaired"));
-    assertEquals("absent", messages.get("absent"));
-    Files.writeString(directory.resolve("messages.yml"), "custom: changed\n");
-    messages.reload();
-    assertEquals("changed", messages.get("custom"));
-  }
-
-  JavaPlugin messagePlugin() {
-    JavaPlugin plugin = mock(JavaPlugin.class);
-    when(plugin.getDataFolder()).thenReturn(directory.toFile());
-    when(plugin.getLogger()).thenReturn(Logger.getAnonymousLogger());
-    return plugin;
-  }
-
-  static ByteArrayInputStream stream(String text) {
-    return new ByteArrayInputStream(text.getBytes(StandardCharsets.UTF_8));
-  }
-
-  @Test
-  void absentOrUnreadablePackagedMessagesDoNotHideUsableLiveMessages() throws Exception {
-    JavaPlugin plugin = messagePlugin();
-    Files.writeString(directory.resolve("messages.yml"), "custom: keep\n");
-    assertEquals("keep", new Messages(plugin).get("custom"));
-    when(plugin.getResource("messages.yml"))
-        .thenAnswer(
-            invocation ->
-                new ByteArrayInputStream(new byte[0]) {
-                  @Override
-                  public void close() throws IOException {
-                    throw new IOException("resource failure");
-                  }
-                });
-    try (var bukkit = mockStatic(Bukkit.class)) {
-      bukkit.when(Bukkit::getLogger).thenReturn(Logger.getAnonymousLogger());
-      assertEquals("keep", new Messages(plugin).get("custom"));
-    }
-  }
-
-  @Test
   void durationParsingHandlesUnitsWhitespaceFractionsAndInvalidInput() {
     assertNotNull(new Utils());
     assertEquals(-1, Utils.parseDurationMillis(null));
@@ -189,15 +143,7 @@ public class LifecycleUtilitiesTest {
   }
 
   @Test
-  void colorsAndCollectionEventPreservePublicContract() {
-    assertEquals("plain", Utils.colorize("plain"));
-    assertEquals("§aGreen", Utils.colorize("&aGreen"));
-    assertEquals(
-        "§x§f§f§0§0§a§aPink §x§f§f§0§0§a§aAgain", Utils.colorize("#ff00aaPink #ff00aaAgain"));
-    // The documented &#RRGGBB form leaves no stray &
-    assertEquals(
-        "§x§a§a§0§0§f§fArcane §x§a§a§0§0§f§fSignal §7- dig",
-        Utils.colorize("#aa00ffArcane &#aa00ffSignal &7- dig"));
+  void collectionEventPreservesPublicContract() {
     Player player = mock(Player.class);
     Location location = new Location(mock(World.class), 1, 2, 3);
     var event = new GeigerSourceCollectEvent(player, location);

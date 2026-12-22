@@ -166,7 +166,7 @@ public class ConfigMigrator {
             // Written beside it first, so a full disk or a crash cannot cut the file short
             Path written = messagesFile.toPath().resolveSibling(MESSAGES_FILE + ".tmp");
             Files.writeString(written, messages.saveToString());
-            Files.move(written, messagesFile.toPath(), StandardCopyOption.REPLACE_EXISTING);
+            Files.move(written, messagesFile.toPath(), StandardCopyOption.ATOMIC_MOVE);
         } catch (IOException | InvalidConfigurationException e) {
             plugin.getLogger().warning("Left " + MESSAGES_FILE + " as it is: " + e.getMessage());
             return;
